@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
@@ -111,14 +110,14 @@ import com.m3u.core.foundation.architecture.preferences.ThemeStyle
 import com.m3u.core.foundation.architecture.preferences.preferenceOf
 import com.m3u.core.foundation.wrapper.eventOf
 import com.m3u.business.playlist.ChannelWithProgramme
-import com.m3u.data.service.MediaCommand
 import com.m3u.data.tv.model.RemoteDirection
 import com.m3u.business.setting.PresetImportViewModel
 import com.m3u.smartphone.R
 import com.m3u.i18n.R as I18nR
+import com.m3u.business.playlist.navigateToPlaylist
 import com.m3u.i18n.R.string
+import com.m3u.smartphone.ui.business.search.GlobalSearchRoute
 import com.m3u.smartphone.ui.business.channel.PlayerActivity
-import com.m3u.smartphone.ui.business.playlist.components.ChannelGallery
 import com.m3u.smartphone.ui.common.AppNavHost
 import com.m3u.smartphone.ui.common.connect.RemoteControlSheet
 import com.m3u.smartphone.ui.common.connect.RemoteControlSheetValue
@@ -824,24 +823,19 @@ private fun AppContent(
                         searchBarState.animateToCollapsed()
                     }
                 }
-                val state = rememberLazyStaggeredGridState()
-                ChannelGallery(
-                    state = state,
-                    rowCount = 1,
-                    channels = channels,
-                    zapping = null,
-                    recently = false,
-                    isVodOrSeriesPlaylist = false,
-                    onClick = { channel ->
-                        coroutineScope.launch {
-                            helper.play(MediaCommand.Common(channel.id))
-                            navigateToChannel()
-                        }
+                // Fork search (categories + channels) instead of upstream's channel-only list.
+                GlobalSearchRoute(
+                    navigateToChannel = navigateToChannel,
+                    navigateToPlaylist = { playlistUrl, category ->
+                        navController.navigateToPlaylist(playlistUrl, category)
                     },
-                    onLongClick = {},
-                    reloadThumbnail = { null },
-                    syncThumbnail = { null },
+                    searchQuery = searchQuery,
+                    onCollapseSearch = {
+                        coroutineScope.launch { searchBarState.animateToCollapsed() }
+                    },
                     contentPadding = WindowInsets.ime.asPaddingValues(),
+                    updateMetadata = false,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

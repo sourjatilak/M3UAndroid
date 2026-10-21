@@ -174,4 +174,23 @@ internal class ChannelRepositoryImpl @Inject constructor(
     override suspend fun findPlaylistUrlForCategory(category: String): String? {
         return channelDao.findPlaylistUrlByCategory(category)
     }
+
+    override suspend fun searchCategories(query: String, playlistUrls: List<String>): List<String> =
+        if (playlistUrls.isEmpty()) emptyList()
+        else channelDao.searchCategoriesIn(query, playlistUrls)
+
+    override suspend fun searchByPrefix(
+        query: String,
+        playlistUrls: List<String>,
+        limit: Int,
+    ): List<Channel> =
+        if (playlistUrls.isEmpty()) emptyList()
+        else channelDao.searchByPrefixIn(query, playlistUrls, limit)
+
+    override suspend fun findPlaylistUrlForCategory(
+        category: String,
+        playlistUrls: List<String>,
+    ): String? =
+        if (playlistUrls.isEmpty()) null
+        else channelDao.findPlaylistUrlByCategoryIn(category, playlistUrls)
 }

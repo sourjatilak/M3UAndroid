@@ -229,6 +229,8 @@ fun SettingRoute(
                 viewModel::cancelPlaylistSubscription,
             onDismissPlaylistSubscription =
                 viewModel::dismissPlaylistSubscriptionStatus,
+            onRetryPlaylistSubscription =
+                viewModel::retryPlaylistSubscription,
             epgs = epgs,
             hiddenChannels = hiddenChannels,
             hiddenCategoriesWithPlaylists = hiddenCategoriesWithPlaylists,
@@ -315,6 +317,7 @@ private fun SettingScreen(
     playlistSubscriptionState: PlaylistSubscriptionState,
     onCancelPlaylistSubscription: () -> Unit,
     onDismissPlaylistSubscription: () -> Unit,
+    onRetryPlaylistSubscription: () -> Unit,
     subscriptionAccepted: Flow<Unit>,
     onSubscribe: () -> Unit,
     hiddenChannels: List<Channel>,
@@ -603,7 +606,7 @@ private fun SettingScreen(
                             onDismissPlaylistSubscription =
                                 onDismissPlaylistSubscription,
                             onRetryPlaylistSubscription = { source ->
-                                onDismissPlaylistSubscription()
+                                onRetryPlaylistSubscription()
                                 coroutineScope.launch {
                                     navigator.navigateTo(
                                         pane = ListDetailPaneScaffoldRole.Detail,

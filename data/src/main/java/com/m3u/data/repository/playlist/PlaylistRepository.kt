@@ -27,7 +27,8 @@ interface PlaylistRepository {
     suspend fun m3uOrThrow(
         title: String,
         url: String,
-        callback: (count: Int) -> Unit = {}
+        callback: (count: Int) -> Unit = {},
+        onSaving: (saved: Int, total: Int) -> Unit = { _, _ -> },
     )
 
     suspend fun xtreamOrThrow(
@@ -36,7 +37,9 @@ interface PlaylistRepository {
         username: String,
         password: String,
         type: String?,
-        callback: (count: Int) -> Unit = {}
+        callback: (count: Int) -> Unit = {},
+        onSaving: (saved: Int, total: Int) -> Unit = { _, _ -> },
+        onSections: (List<ImportSection>) -> Unit = {},
     )
 
     suspend fun insertEpgAsPlaylist(title: String, epg: String)

@@ -106,9 +106,11 @@ class PresetImporter @Inject constructor(
         when (preset.type) {
             "m3u" -> {
                 val url = preset.url ?: return
-                playlistRepository.m3uOrThrow(preset.title, url) { count ->
-                    onProgress(count, -1) // total unknown for m3u
-                }
+                playlistRepository.m3uOrThrow(
+                    title = preset.title,
+                    url = url,
+                    callback = { count -> onProgress(count, -1) }, // total unknown for m3u
+                )
             }
             "xtream" -> importXtreamCached(preset, onProgress)
         }

@@ -52,6 +52,7 @@ import com.m3u.data.repository.tv.TvRepository
 import com.m3u.data.service.Messager
 import com.m3u.data.worker.BackupWorker
 import com.m3u.data.worker.RestoreWorker
+import com.m3u.data.worker.SubscriptionProgress
 import com.m3u.data.worker.SubscriptionWorker
 import com.m3u.data.worker.enqueuePersistedUriWork
 import com.m3u.data.worker.persistedUriPermissionTag
@@ -108,6 +109,8 @@ class SettingViewModel @Inject constructor(
     private var providerLocaleTag: String? = null
     private var providerReauthenticationJob: Job? = null
     private val subscriptionDraftSession = SubscriptionDraftSession()
+    private var lastSubmittedInputs: ProviderInputSnapshot? = null
+    private var pendingRetryInputs: ProviderInputSnapshot? = null
     private var extensionSettingsLoadJob: Job? = null
     private var extensionSettingsRequestedId: ExtensionId? = null
     private var extensionSettingsGeneration = 0L
@@ -163,6 +166,14 @@ class SettingViewModel @Inject constructor(
                             resolvePlaylistSubscriptionState(
                                 tracking = tracking,
                                 workState = workInfo?.state,
+                                error = workInfo?.outputData
+                                    ?.getString(SubscriptionWorker.OUTPUT_STRING_ERROR),
+                                // Running work publishes progress; finished work keeps the
+                                // final per-section summary in its output.
+                                progress = when (workInfo?.state) {
+                                    WorkInfo.State.SUCCEEDED -> workInfo.outputData
+                                    else -> workInfo?.progress
+                                }?.let(SubscriptionProgress::fromData),
                             )
                         }
                         .catch { error ->
@@ -217,6 +228,33 @@ class SettingViewModel @Inject constructor(
                 if (!enabled) closeExtensionSettings()
                 requestExtensionPluginRefresh(queueIfBusy = true)
             }
+        }
+        adoptRunningPlaylistSubscription()
+    }
+
+    /**
+     * Tracking lives in SavedStateHandle, which does not survive the app being closed. When a
+     * playlist import is still running (e.g. rescheduled by WorkManager), track it again so the
+     * status card keeps showing its progress instead of a generic spinner.
+     */
+    private fun adoptRunningPlaylistSubscription() {
+        viewModelScope.launch {
+            workManager.getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.RUNNING))
+                .collect { infos ->
+                    if (currentPlaylistSubscriptionTracking() != null) return@collect
+                    val info = infos.firstOrNull { info ->
+                        SubscriptionWorker.TAG in info.tags &&
+                            DataSource.EPG.value !in info.tags
+                    } ?: return@collect
+                    // The title is only known once the worker has published progress.
+                    val title = SubscriptionProgress.fromData(info.progress)
+                        ?.title
+                        ?.takeIf(String::isNotBlank)
+                        ?: return@collect
+                    val source = info.tags.firstNotNullOfOrNull(DataSource::ofOrNull)
+                        ?: return@collect
+                    rememberPlaylistSubscription(title = title, source = source, workId = info.id)
+                }
         }
     }
 
@@ -292,6 +330,11 @@ class SettingViewModel @Inject constructor(
         if (!subscriptionDraftSession.begin(draftKey)) return
         resetAllInputs()
         properties.selectedState.value = source
+        val retryInputs = pendingRetryInputs
+        pendingRetryInputs = null
+        if (retryInputs != null && retryInputs.selected == source) {
+            restoreInputs(retryInputs)
+        }
     }
 
     fun updateSubscriptionProviderSetting(fieldKey: String, value: String?) {
@@ -1150,6 +1193,8 @@ class SettingViewModel @Inject constructor(
 
                 else -> return
             }
+        // Kept in memory only (not SavedStateHandle) so credentials are never persisted.
+        lastSubmittedInputs = providerInputSnapshot()
         resetAllInputs()
     }
 
@@ -1161,6 +1206,16 @@ class SettingViewModel @Inject constructor(
 
     fun dismissPlaylistSubscriptionStatus() {
         if (!playlistSubscriptionState.value.isTerminal) return
+        clearPlaylistSubscriptionTracking()
+    }
+
+    /**
+     * Dismisses the terminal status and arms the next subscription draft of the same source
+     * to be prefilled with the inputs of the failed submission.
+     */
+    fun retryPlaylistSubscription() {
+        if (!playlistSubscriptionState.value.isTerminal) return
+        pendingRetryInputs = lastSubmittedInputs
         clearPlaylistSubscriptionTracking()
     }
 
@@ -1414,6 +1469,19 @@ class SettingViewModel @Inject constructor(
             }?.descriptor ?: return@let null
             ProviderSubscriptionForm.create(descriptor, form.providerKind)
         }
+    }
+
+    private fun restoreInputs(snapshot: ProviderInputSnapshot) = with(properties) {
+        titleState.value = snapshot.title
+        urlState.value = snapshot.url
+        uriState.value = snapshot.uri
+        localStorageState.value = snapshot.localStorage
+        forTvState.value = snapshot.forTv
+        basicUrlState.value = snapshot.basicUrl
+        usernameState.value = snapshot.username
+        passwordState.value = snapshot.password
+        epgState.value = snapshot.epg
+        xtreamPlaylistTypeState.value = snapshot.xtreamPlaylistType
     }
 
     private fun providerInputSnapshot(): ProviderInputSnapshot = with(properties) {

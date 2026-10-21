@@ -180,6 +180,7 @@ internal fun PlaylistRoute(
             rowCount = rowCount,
             zapping = zapping,
             channels = channels,
+            initialCategory = initialCategory,
             pinnedCategories = pinnedCategories,
             scrollUp = scrollUp,
             sorts = sorts,
@@ -285,6 +286,8 @@ private data class PlaylistScreenState(
     val rowCount: Int,
     val zapping: Channel?,
     val channels: Map<String, Flow<PagingData<ChannelWithProgramme>>>,
+    /** Category to open first, e.g. when arriving from global search. */
+    val initialCategory: String?,
     val pinnedCategories: List<String>,
     val scrollUp: Event<Unit>,
     val sorts: List<Sort>,
@@ -372,7 +375,10 @@ private fun PlaylistScreen(
     }
 
     val categories = remember(state.channels) { state.channels.map { it.key } }
-    var category by remember(categories) { mutableStateOf(categories.firstOrNull().orEmpty()) }
+    var category by remember(categories, state.initialCategory) {
+        val initial = state.initialCategory?.takeIf { it in categories }
+        mutableStateOf(initial ?: categories.firstOrNull().orEmpty())
+    }
 
     val gridState = rememberLazyStaggeredGridState()
     LaunchedEffect(Unit) {
@@ -397,6 +403,14 @@ private fun PlaylistScreen(
     BackHandler(isExpanded) { isExpanded = false }
 
     var targetPageIndex: Event<Int> by remember { mutableStateOf(Event.Handled()) }
+
+    // Auto-scroll the pager to initialCategory once categories load; otherwise the pager
+    // settles on page 0 and resets the selected category.
+    LaunchedEffect(categories, state.initialCategory) {
+        val initialCategory = state.initialCategory ?: return@LaunchedEffect
+        val idx = categories.indexOf(initialCategory)
+        if (idx != -1) targetPageIndex = eventOf(idx)
+    }
 
     val tabs = @Composable {
         PlaylistTabRow(

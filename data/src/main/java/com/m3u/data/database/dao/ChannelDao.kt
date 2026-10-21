@@ -174,10 +174,30 @@ interface ChannelDao {
             .toTypedArray()
         if (bases.isEmpty()) return
         upsertMetadataBases(*bases)
-        bases.forEach { base ->
-            recomputeEffectiveMetadata(base.playlistUrl, base.channelReference)
-        }
+        // Without an extension overlay the effective metadata equals the base that was just
+        // written from the channel itself, so recomputing is a no-op. Only recompute overlaid
+        // references: each recompute UPDATE scans the playlist's streams, which made large
+        // imports quadratic.
+        bases
+            .groupBy(ChannelMetadataBase::playlistUrl)
+            .forEach { (playlistUrl, playlistBases) ->
+                val overlaid = getOverlaidReferences(playlistUrl).toHashSet()
+                if (overlaid.isEmpty()) return@forEach
+                playlistBases
+                    .filter { base -> base.channelReference in overlaid }
+                    .forEach { base ->
+                        recomputeEffectiveMetadata(base.playlistUrl, base.channelReference)
+                    }
+            }
     }
+
+    @Query(
+        """
+        SELECT DISTINCT channel_reference FROM extension_channel_metadata_overlays
+        WHERE playlist_url = :playlistUrl
+        """
+    )
+    suspend fun getOverlaidReferences(playlistUrl: String): List<String>
 
     @Query(
         """
@@ -523,4 +543,40 @@ interface ChannelDao {
         """
     )
     suspend fun findPlaylistUrlByCategory(category: String): String?
+
+    @Query(
+        """
+            SELECT DISTINCT `group`
+            FROM streams
+            WHERE `group` LIKE '%'||:query||'%'
+            AND `group` != ''
+            AND playlist_url IN (:playlistUrls)
+        """
+    )
+    suspend fun searchCategoriesIn(query: String, playlistUrls: List<String>): List<String>
+
+    @Query(
+        """
+            SELECT * FROM streams
+            WHERE title LIKE :query||'%'
+            AND hidden = 0
+            AND playlist_url IN (:playlistUrls)
+            LIMIT :limit
+        """
+    )
+    suspend fun searchByPrefixIn(
+        query: String,
+        playlistUrls: List<String>,
+        limit: Int = 20,
+    ): List<Channel>
+
+    @Query(
+        """
+            SELECT playlist_url FROM streams
+            WHERE `group` = :category
+            AND playlist_url IN (:playlistUrls)
+            LIMIT 1
+        """
+    )
+    suspend fun findPlaylistUrlByCategoryIn(category: String, playlistUrls: List<String>): String?
 }

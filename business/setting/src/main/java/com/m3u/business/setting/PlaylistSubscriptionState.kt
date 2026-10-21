@@ -4,6 +4,7 @@ import androidx.work.WorkInfo
 import com.m3u.core.foundation.util.basic.PlaylistInputKind
 import com.m3u.core.foundation.util.basic.normalizePlaylistInputForSubmission
 import com.m3u.data.database.model.DataSource
+import com.m3u.data.worker.SubscriptionProgress
 import java.util.UUID
 
 enum class PlaylistSubscriptionPhase {
@@ -20,6 +21,10 @@ data class PlaylistSubscriptionState(
     val title: String? = null,
     val source: DataSource? = null,
     val workId: UUID? = null,
+    /** Failure reason reported by the worker, if any. */
+    val error: String? = null,
+    /** Import progress while running, if the worker has published any. */
+    val progress: SubscriptionProgress? = null,
 ) {
     val isInProgress: Boolean
         get() = phase == PlaylistSubscriptionPhase.ENQUEUED ||
@@ -79,6 +84,8 @@ internal fun restorePlaylistSubscriptionTracking(
 internal fun resolvePlaylistSubscriptionState(
     tracking: PlaylistSubscriptionTracking,
     workState: WorkInfo.State?,
+    error: String? = null,
+    progress: SubscriptionProgress? = null,
 ): PlaylistSubscriptionState = PlaylistSubscriptionState(
     phase = when (workState) {
         null,
@@ -92,4 +99,8 @@ internal fun resolvePlaylistSubscriptionState(
     title = tracking.title,
     source = tracking.source,
     workId = tracking.workId,
+    error = error?.takeIf { workState == WorkInfo.State.FAILED && it.isNotBlank() },
+    progress = progress?.takeIf {
+        workState == WorkInfo.State.RUNNING || workState == WorkInfo.State.SUCCEEDED
+    },
 )

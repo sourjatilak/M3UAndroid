@@ -19,6 +19,7 @@ import com.m3u.data.repository.channel.ChannelRepository
 import com.m3u.data.repository.playlist.PlaylistRepository
 import com.m3u.data.repository.programme.ProgrammeRepository
 import com.m3u.data.service.PlayerManager
+import com.m3u.data.worker.SubscriptionProgress
 import com.m3u.data.worker.SubscriptionWorker
 import com.m3u.data.worker.playlistWorkTag
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -82,6 +84,23 @@ class ForyouViewModel @Inject constructor(
                     }
                     .distinct()
             }
+            .stateIn(
+                scope = viewModelScope,
+                initialValue = emptyList(),
+                started = SharingStarted.WhileSubscribed(5_000L)
+            )
+
+    /** Progress of running (non-EPG) playlist imports, newest first. */
+    val importProgress: StateFlow<List<SubscriptionProgress>> =
+        workManager.getWorkInfosFlow(WorkQuery.fromStates(WorkInfo.State.RUNNING))
+            .map { infos ->
+                infos
+                    .filter { info ->
+                        SubscriptionWorker.TAG in info.tags && DataSource.EPG.value !in info.tags
+                    }
+                    .mapNotNull { info -> SubscriptionProgress.fromData(info.progress) }
+            }
+            .distinctUntilChanged()
             .stateIn(
                 scope = viewModelScope,
                 initialValue = emptyList(),

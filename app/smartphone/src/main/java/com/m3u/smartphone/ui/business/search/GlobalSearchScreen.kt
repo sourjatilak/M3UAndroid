@@ -57,6 +57,8 @@ fun GlobalSearchRoute(
     onCollapseSearch: () -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    /** False when hosted in the search bar overlay, so the tab title is left untouched. */
+    updateMetadata: Boolean = true,
     viewModel: GlobalSearchViewModel = hiltViewModel()
 ) {
     val helper = LocalHelper.current
@@ -71,11 +73,13 @@ fun GlobalSearchRoute(
         viewModel.onQueryChange(searchQuery)
     }
 
-    LifecycleResumeEffect(title) {
-        Metadata.title = AnnotatedString(title.title())
-        Metadata.color = Color.Unspecified
-        Metadata.contentColor = Color.Unspecified
-        Metadata.actions = emptyList()
+    LifecycleResumeEffect(title, updateMetadata) {
+        if (updateMetadata) {
+            Metadata.title = AnnotatedString(title.title())
+            Metadata.color = Color.Unspecified
+            Metadata.contentColor = Color.Unspecified
+            Metadata.actions = emptyList()
+        }
         onPauseOrDispose {}
     }
 

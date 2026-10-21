@@ -56,6 +56,17 @@
     <string name="tv_empty_library_step_sync">Refresh or restore your library</string>
     <string name="tv_empty_library_step_watch">Start watching from the sofa</string>
     <string name="ui_error_unknown">unknown error</string>
+    <string name="ui_import_progress_downloading">Downloading… %1$s items</string>
+    <string name="ui_import_progress_saving">Saving %1$s of %2$s items</string>
+    <string name="ui_import_section_live">Live</string>
+    <string name="ui_import_section_vod">VOD</string>
+    <string name="ui_import_section_series">Series</string>
+    <string name="ui_import_section_pending">Waiting</string>
+    <string name="ui_import_section_downloading">Downloading… %1$s</string>
+    <string name="ui_import_section_downloaded">Downloaded %1$s (%2$s)</string>
+    <string name="ui_import_section_adding">Adding %1$s of %2$s</string>
+    <string name="ui_import_section_added">Added %1$s (%2$s)</string>
+    <string name="ui_import_section_done">Done · %1$s items</string>
     <string name="ui_cd_top_bar_on_back_pressed">back</string>
     <string name="ui_search_placeholder">Search channels and providers</string>
     <string name="ui_theme_card_left">Did you know?</string>

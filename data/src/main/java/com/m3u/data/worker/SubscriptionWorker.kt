@@ -9,8 +9,11 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
+import androidx.work.Data
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -24,7 +27,9 @@ import com.m3u.data.R
 import com.m3u.data.database.model.DataSource
 import com.m3u.data.parser.xtream.XtreamInput
 import com.m3u.data.repository.playlist.PlaylistDataMaintenanceCoordinator
+import com.m3u.data.repository.playlist.ImportSection
 import com.m3u.data.repository.playlist.PlaylistRepository
+import com.m3u.data.repository.playlist.PlaylistTooLargeException
 import com.m3u.data.repository.programme.ProgrammeRepository
 import com.m3u.i18n.R.string
 import dagger.assisted.Assisted
@@ -106,15 +111,16 @@ class SubscriptionWorker @AssistedInject constructor(
                             Result.failure()
                         } else {
                             var total = 0
-                            playlistRepository.m3uOrThrow(title, url) { count ->
-                                total = count
-                                val notification = createN10nBuilder()
-                                    .setContentText(findChannelProgressContentText(count))
-                                    .setActions(cancelAction)
-                                    .setOngoing(true)
-                                    .build()
-                                notificationManager.notify(notificationId, notification)
-                            }
+                            val progress = ProgressReporter(title)
+                            playlistRepository.m3uOrThrow(
+                                title = title,
+                                url = url,
+                                callback = { count ->
+                                    total = count
+                                    progress.downloading(count)
+                                },
+                                onSaving = progress::saving,
+                            )
 
                             createN10nBuilder()
                                 .setContentText(findCompleteContentText(total))
@@ -125,7 +131,7 @@ class SubscriptionWorker @AssistedInject constructor(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        throw error
+                        notifyFailure(error, secret = null)
                     }
                 }
             }
@@ -150,12 +156,7 @@ class SubscriptionWorker @AssistedInject constructor(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (e: Exception) {
-                    createN10nBuilder()
-                        .setContentText(context.getString(string.ui_error_unknown))
-                        .setActions(retryAction)
-                        .setColor(Color.RED)
-                        .buildThenNotify()
-                    Result.failure()
+                    notifyFailure(e, secret = null)
                 }
             }
 
@@ -190,29 +191,28 @@ class SubscriptionWorker @AssistedInject constructor(
                         try {
                         val type = url?.let { XtreamInput.decodeFromPlaylistUrlOrNull(it)?.type }
                         var total = 0
+                        val progress = ProgressReporter(effectiveTitle)
                         playlistRepository.xtreamOrThrow(
-                            effectiveTitle, basicUrl, username, password, type
-                        ) { count ->
-                            total = count
-                            val notification = createN10nBuilder()
-                                .setContentText(findChannelProgressContentText(count))
-                                .setActions(cancelAction)
-                                .build()
-                            notificationManager.notify(notificationId, notification)
-                        }
+                            title = effectiveTitle,
+                            basicUrl = basicUrl,
+                            username = username,
+                            password = password,
+                            type = type,
+                            callback = { count ->
+                                total = count
+                                progress.downloading(count)
+                            },
+                            onSaving = progress::saving,
+                            onSections = progress::sections,
+                        )
                         createN10nBuilder()
                             .setContentText(findCompleteContentText(total))
                             .buildThenNotify()
-                        Result.success()
+                        Result.success(progress.finalData())
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (e: Exception) {
-                            createN10nBuilder()
-                                .setContentText(context.getString(string.ui_error_unknown))
-                                .setActions(retryAction)
-                                .setColor(Color.RED)
-                                .buildThenNotify()
-                            Result.failure()
+                            notifyFailure(e, secret = password)
                         }
                     }
                 }
@@ -234,6 +234,106 @@ class SubscriptionWorker @AssistedInject constructor(
         channel.description =
             context.getString(string.data_worker_subscription_notification_channel_description)
         notificationManager.createNotificationChannel(channel)
+    }
+
+    /**
+     * Logs [error] and surfaces its message in the failure notification and the work output.
+     * [secret] (e.g. the Xtream password, which is embedded in request URLs) is masked first.
+     */
+    private fun notifyFailure(error: Exception, secret: String?): Result {
+        fun String.redacted(): String =
+            if (secret.isNullOrEmpty()) this else replace(secret, "****")
+
+        val reason = when {
+            error is PlaylistTooLargeException && error.section != null ->
+                context.getString(
+                    string.data_error_playlist_section_too_large,
+                    error.limit,
+                    error.section,
+                )
+            error is PlaylistTooLargeException ->
+                context.getString(string.data_error_playlist_too_large, error.limit)
+            else -> (error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName)
+                .redacted()
+        }
+        Log.e(LOG_TAG, "subscription failed [$dataSource]: ${Log.getStackTraceString(error).redacted()}")
+        createN10nBuilder()
+            .setContentText(context.getString(string.data_error_subscription_failed, reason))
+            .setStyle(Notification.BigTextStyle())
+            .setActions(retryAction)
+            .setColor(Color.RED)
+            .buildThenNotify()
+        return Result.failure(workDataOf(OUTPUT_STRING_ERROR to reason))
+    }
+
+    /**
+     * Publishes import progress to WorkManager (observed by the UI) and the notification,
+     * throttled so Android does not shed notification updates during fast imports.
+     */
+    private inner class ProgressReporter(private val title: String) {
+        private var lastReportedAt = 0L
+        private var sections: List<ImportSection> = emptyList()
+
+        fun sections(updated: List<ImportSection>) {
+            val stateChanged = updated.map { it.state } != sections.map { it.state }
+            sections = updated
+            // Section state changes are pushed immediately; count-only changes ride along with
+            // the next throttled downloading/saving report.
+            if (stateChanged) {
+                val last = lastProgress ?: return
+                report(last.copy(sections = updated), lastContentText, force = true)
+            }
+        }
+
+        private var lastProgress: SubscriptionProgress? = null
+        private var lastContentText: String = ""
+
+        /** Final progress, returned as work output so the UI can show the completed sections. */
+        fun finalData(): Data = lastProgress?.copy(sections = sections)?.toData() ?: Data.EMPTY
+
+        fun downloading(count: Int) = report(
+            SubscriptionProgress(
+                title, SubscriptionProgress.Phase.DOWNLOADING, count, null, sections
+            ),
+            contentText = findChannelProgressContentText(count),
+            force = count == 0,
+        )
+
+        fun saving(saved: Int, total: Int) = report(
+            SubscriptionProgress(
+                title, SubscriptionProgress.Phase.SAVING, saved, total, sections
+            ),
+            contentText = context.getString(
+                string.data_worker_subscription_content_saving_progress, saved, total
+            ),
+            force = saved == 0 || saved >= total,
+            determinate = total to saved,
+        )
+
+        private fun report(
+            progress: SubscriptionProgress,
+            contentText: String,
+            force: Boolean,
+            determinate: Pair<Int, Int>? = null,
+        ) {
+            lastProgress = progress
+            lastContentText = contentText
+            val now = SystemClock.elapsedRealtime()
+            if (!force && now - lastReportedAt < PROGRESS_INTERVAL_MS) return
+            lastReportedAt = now
+            setProgressAsync(progress.toData())
+            if (isStopped) return
+            val notification = createN10nBuilder()
+                .setContentText(contentText)
+                .setActions(cancelAction)
+                .setOngoing(true)
+                .apply {
+                    if (determinate == null) setProgress(0, 0, true)
+                    else setProgress(determinate.first, determinate.second, false)
+                }
+                .build()
+            notificationManager.notify(notificationId, notification)
+        }
     }
 
     private fun Notification.Builder.buildThenNotify() {
@@ -301,6 +401,9 @@ class SubscriptionWorker @AssistedInject constructor(
     }
 
     companion object {
+        private const val LOG_TAG = "SubscriptionWorker"
+        private const val PROGRESS_INTERVAL_MS = 500L
+        const val OUTPUT_STRING_ERROR = "error"
         private const val CHANNEL_ID = "subscribe_channel"
         private const val INPUT_STRING_TITLE = "title"
         private const val INPUT_STRING_URL = "url"

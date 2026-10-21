@@ -76,6 +76,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -106,6 +107,14 @@ private const val MAX_RESTORED_PROVIDER_CHANNELS_TOTAL = 200_000
 private val CHANNEL_STAGING_LIMITS = BoundedJsonlRecordStaging.Limits(
     maximumRecords = MAX_STAGED_CHANNELS,
     maximumBytes = MAX_STAGED_CHANNEL_BYTES,
+    maximumRecordBytes = MAX_STAGED_CHANNEL_RECORD_BYTES,
+)
+// An Xtream import stages live, VOD and series together; each section gets its own
+// MAX_STAGED_CHANNELS budget (enforced in xtreamOrThrow), so the shared file is sized for all three.
+private const val XTREAM_STAGED_SECTIONS = 3
+private val XTREAM_CHANNEL_STAGING_LIMITS = BoundedJsonlRecordStaging.Limits(
+    maximumRecords = MAX_STAGED_CHANNELS * XTREAM_STAGED_SECTIONS,
+    maximumBytes = MAX_STAGED_CHANNEL_BYTES * XTREAM_STAGED_SECTIONS,
     maximumRecordBytes = MAX_STAGED_CHANNEL_RECORD_BYTES,
 )
 private val CHANNEL_STAGING_JSON = Json {
@@ -171,7 +180,8 @@ internal class PlaylistRepositoryImpl @Inject constructor(
     override suspend fun m3uOrThrow(
         title: String,
         url: String,
-        callback: (count: Int) -> Unit
+        callback: (count: Int) -> Unit,
+        onSaving: (saved: Int, total: Int) -> Unit,
     ) = PlaylistDataMaintenanceCoordinator.withExclusive {
         val location = url.resolveM3uSourceLocation()
         extensionContributionRunCoordinator.withPlaylists(listOf(url, location.internalUrl)) {
@@ -188,6 +198,7 @@ internal class PlaylistRepositoryImpl @Inject constructor(
                     ownedSourceStagingFile = sourceStagingFile,
                     ownedSourceDestination = location.destinationFile,
                     callback = callback,
+                    onSaving = onSaving,
                 )
             } finally {
                 sourceStagingFile?.deleteOrTruncate()
@@ -203,6 +214,7 @@ internal class PlaylistRepositoryImpl @Inject constructor(
         ownedSourceStagingFile: File?,
         ownedSourceDestination: File?,
         callback: (count: Int) -> Unit,
+        onSaving: (saved: Int, total: Int) -> Unit,
     ) {
         callback(0)
         timber.d("Importing M3U subscription")
@@ -265,6 +277,8 @@ internal class PlaylistRepositoryImpl @Inject constructor(
                     ) ?: Playlist(title, internalUrl, source = DataSource.M3U)
                     deleteChannelsForImport(internalUrl, playlistStrategy)
                     playlistDao.insertOrReplace(playlist)
+                    var saved = 0
+                    onSaving(0, staging.recordCount)
                     staging.forEachBatch(BUFFER_M3U_CAPACITY) { staged ->
                         val channelsToInsert = staged
                             .asSequence()
@@ -284,6 +298,8 @@ internal class PlaylistRepositoryImpl @Inject constructor(
                         if (channelsToInsert.isNotEmpty()) {
                             channelDao.insertOrReplaceAll(*channelsToInsert.toTypedArray())
                         }
+                        saved += staged.size
+                        onSaving(saved, staging.recordCount)
                     }
                     channelDao.deleteOrphanedMetadata(internalUrl)
                 }
@@ -311,7 +327,9 @@ internal class PlaylistRepositoryImpl @Inject constructor(
         username: String,
         password: String,
         type: String?,
-        callback: (count: Int) -> Unit
+        callback: (count: Int) -> Unit,
+        onSaving: (saved: Int, total: Int) -> Unit,
+        onSections: (List<ImportSection>) -> Unit,
     ): Unit = PlaylistDataMaintenanceCoordinator.withExclusive {
         val input = XtreamInput(basicUrl, username, password, type)
         val (
@@ -357,7 +375,30 @@ internal class PlaylistRepositoryImpl @Inject constructor(
                 if (requiredSeries) add(seriesPlaylistUrl)
             }
             callback(0)
-            val stagedChannels = xtreamParser.parse(input).map { current ->
+            val sectionByPlaylistUrl = buildMap {
+                if (requiredLives) put(livePlaylistUrl, DataSource.Xtream.TYPE_LIVE)
+                if (requiredVods) put(vodPlaylistUrl, DataSource.Xtream.TYPE_VOD)
+                if (requiredSeries) put(seriesPlaylistUrl, DataSource.Xtream.TYPE_SERIES)
+            }
+            val sections = ImportSectionTracker(
+                names = sectionByPlaylistUrl.values.toList(),
+                onChanged = onSections,
+            )
+            sections.start()
+            var liveCount = 0
+            var vodCount = 0
+            var seriesCount = 0
+            val stagedChannels = xtreamParser.parse(input).onEach { current ->
+                val (count, section) = when (current) {
+                    is XtreamLive -> ++liveCount to DataSource.Xtream.TYPE_LIVE
+                    is XtreamVod -> ++vodCount to DataSource.Xtream.TYPE_VOD
+                    is XtreamSerial -> ++seriesCount to DataSource.Xtream.TYPE_SERIES
+                }
+                if (count > MAX_STAGED_CHANNELS) {
+                    throw PlaylistTooLargeException(MAX_STAGED_CHANNELS, section)
+                }
+                sections.onDownloaded(section)
+            }.map { current ->
                 when (current) {
                     is XtreamLive -> StagedChannel(
                         channel = current.toChannel(
@@ -408,7 +449,9 @@ internal class PlaylistRepositoryImpl @Inject constructor(
                 progressBatchSize = BUFFER_XTREAM_CAPACITY,
                 callback = callback,
                 channels = stagedChannels,
+                limits = XTREAM_CHANNEL_STAGING_LIMITS,
             )
+            sections.onDownloadsComplete()
             try {
                 val playlistStrategy = settings[PreferencesKeys.PLAYLIST_STRATEGY]
                 database.withTransaction {
@@ -431,6 +474,8 @@ internal class PlaylistRepositoryImpl @Inject constructor(
                         deleteChannelsForImport(playlist.url, playlistStrategy)
                         playlistDao.insertOrReplace(playlist)
                     }
+                    var saved = 0
+                    onSaving(0, staging.recordCount)
                     staging.forEachBatch(BUFFER_XTREAM_CAPACITY) { staged ->
                         val channelsToInsert = staged
                             .asSequence()
@@ -448,11 +493,19 @@ internal class PlaylistRepositoryImpl @Inject constructor(
                         if (channelsToInsert.isNotEmpty()) {
                             channelDao.insertOrReplaceAll(*channelsToInsert.toTypedArray())
                         }
+                        saved += staged.size
+                        onSaving(saved, staging.recordCount)
+                        sections.onAdded(
+                            staged.groupingBy { record ->
+                                sectionByPlaylistUrl[record.channel.playlistUrl].orEmpty()
+                            }.eachCount()
+                        )
                     }
                     requiredPlaylists.forEach { playlist ->
                         channelDao.deleteOrphanedMetadata(playlist.url)
                     }
                 }
+                sections.onCommitted()
                 replaceExtensionContributions(
                     cancelPlaylistUrls = requiredPlaylistUrls,
                     schedulePlaylistUrls = requiredPlaylistUrls,
@@ -467,10 +520,12 @@ internal class PlaylistRepositoryImpl @Inject constructor(
         progressBatchSize: Int,
         callback: (count: Int) -> Unit,
         channels: Flow<StagedChannel>,
+        limits: BoundedJsonlRecordStaging.Limits = CHANNEL_STAGING_LIMITS,
     ): BoundedJsonlRecordStaging<StagedChannel> = stageRecords(
         progressBatchSize = progressBatchSize,
         callback = callback,
         records = channels,
+        limits = limits,
         encode = { channel ->
             CHANNEL_STAGING_JSON.encodeToString(StagedChannel.serializer(), channel)
         },
@@ -485,13 +540,14 @@ internal class PlaylistRepositoryImpl @Inject constructor(
         records: Flow<T>,
         encode: (T) -> String,
         decode: (String) -> T,
+        limits: BoundedJsonlRecordStaging.Limits,
     ): BoundedJsonlRecordStaging<T> {
         val staging: BoundedJsonlRecordStaging<T> = BoundedJsonlRecordStaging.create(
             cacheDirectory = File(
                 context.cacheDir,
                 PLAYLIST_IMPORT_STAGING_DIRECTORY,
             ),
-            limits = CHANNEL_STAGING_LIMITS,
+            limits = limits,
             encode = encode,
             decode = decode,
         )
@@ -499,6 +555,9 @@ internal class PlaylistRepositoryImpl @Inject constructor(
         return try {
             withContext(Dispatchers.IO) {
                 records.collect { record ->
+                    if (staging.recordCount >= limits.maximumRecords) {
+                        throw PlaylistTooLargeException(limits.maximumRecords)
+                    }
                     val count = staging.append(record)
                     if (count % progressBatchSize == 0) {
                         callback(count)

@@ -924,7 +924,8 @@ private fun PlaylistVisibilitySection(
         VisibilitySwitchRow(
             label = "LIVE",
             checked = playlist.showLive,
-            enabled = !(playlist.showVod || playlist.showSeries),
+            // Any section can be toggled, except turning off the last visible one.
+            enabled = !playlist.showLive || playlist.showVod || playlist.showSeries,
             onCheckedChange = { showLive ->
                 onUpdateVisibility(showLive, playlist.showVod, playlist.showSeries)
             },
@@ -933,7 +934,7 @@ private fun PlaylistVisibilitySection(
         VisibilitySwitchRow(
             label = "VOD",
             checked = playlist.showVod,
-            enabled = !(playlist.showLive || playlist.showSeries),
+            enabled = !playlist.showVod || playlist.showLive || playlist.showSeries,
             onCheckedChange = { showVod ->
                 onUpdateVisibility(playlist.showLive, showVod, playlist.showSeries)
             },
@@ -942,7 +943,7 @@ private fun PlaylistVisibilitySection(
         VisibilitySwitchRow(
             label = "SERIES",
             checked = playlist.showSeries,
-            enabled = !(playlist.showLive || playlist.showVod),
+            enabled = !playlist.showSeries || playlist.showLive || playlist.showVod,
             onCheckedChange = { showSeries ->
                 onUpdateVisibility(playlist.showLive, playlist.showVod, showSeries)
             },

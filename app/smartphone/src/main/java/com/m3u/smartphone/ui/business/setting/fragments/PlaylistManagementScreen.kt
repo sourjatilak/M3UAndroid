@@ -74,11 +74,15 @@ import com.m3u.business.setting.ProviderDiscoveryState
 import com.m3u.business.setting.ProviderOperationState
 import com.m3u.data.database.model.Channel
 import com.m3u.data.database.model.DataSource
+import com.m3u.data.database.model.type
+import com.m3u.data.parser.xtream.XtreamInput
 import com.m3u.data.database.model.Playlist
 import com.m3u.data.repository.provider.ProviderAccountSummary
 import com.m3u.data.worker.playlistWorkTag
 import com.m3u.i18n.R.plurals
 import com.m3u.i18n.R.string
+import java.text.NumberFormat
+import com.m3u.smartphone.ui.material.components.ImportProgressIndicator
 import com.m3u.smartphone.ui.business.configuration.providerDisplayName
 import com.m3u.smartphone.ui.business.setting.components.EpgPlaylistItem
 import com.m3u.smartphone.ui.business.setting.components.HiddenChannelItem
@@ -137,9 +141,12 @@ internal fun PlaylistManagementOverviewScreen(
     val titleComparator = remember(currentLocale) {
         playlistTitleComparator(currentLocale)
     }
-    val orderedPlaylists = playlists?.entries.orEmpty().sortedWith(
-        compareBy(titleComparator) { entry -> entry.key.title }
-    )
+    // An Xtream account is stored as up to three playlists (live, vod, series); show one row
+    // per account, like the For You home.
+    val orderedPlaylists = remember(playlists, titleComparator) {
+        groupManagedPlaylists(playlists.orEmpty())
+            .sortedWith(compareBy(titleComparator) { group -> group.primary.title })
+    }
     val accountsRequiringAttention = providerAccountSummaries.filter { account ->
         account.requiresReauthentication
     }
@@ -269,8 +276,9 @@ internal fun PlaylistManagementOverviewScreen(
             } else {
                 itemsIndexed(
                     items = orderedPlaylists,
-                    key = { _, entry -> entry.key.url },
-                ) { index, (playlist, channelCount) ->
+                    key = { _, group -> group.primary.url },
+                ) { index, group ->
+                    val playlist = group.primary
                     val providerAccount = providerAccountSummaries.firstOrNull { account ->
                         account.playlistUrl == playlist.url
                     }
@@ -280,7 +288,8 @@ internal fun PlaylistManagementOverviewScreen(
                     PlaylistPageContent {
                         PlaylistSubscriptionRow(
                             playlist = playlist,
-                            channelCount = channelCount,
+                            channelCount = group.totalCount,
+                            sectionCounts = group.sectionCounts,
                             providerDisplayName = providerName,
                             enabled = !dataOperationInProgress && !operationInProgress,
                             onClick = { onOpenPlaylistConfiguration(playlist) },
@@ -537,6 +546,21 @@ private fun PlaylistSubscriptionStatusCard(
                         text = statusText,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    state.progress?.let { progress ->
+                        ImportProgressIndicator(
+                            progress = progress,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                    state.error?.let { error ->
+                        Text(
+                            text = error,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("playlist-subscription-error"),
+                        )
+                    }
                 }
             }
             FlowRow(
@@ -591,6 +615,7 @@ private fun PlaylistSubscriptionStatusCard(
 private fun PlaylistSubscriptionRow(
     playlist: Playlist,
     channelCount: Int,
+    sectionCounts: List<Pair<String, Int>>,
     providerDisplayName: String?,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -603,11 +628,23 @@ private fun PlaylistSubscriptionRow(
         ?.takeIf(String::isNotBlank)
         ?.let(bidiFormatter::natural)
         ?: stringResource(playlist.source.resId)
-    val count = pluralStringResource(
-        plurals.feat_setting_playlist_channel_count,
-        channelCount,
-        channelCount,
+    val numberFormat = remember { NumberFormat.getIntegerInstance() }
+    val sectionLabels = mapOf(
+        DataSource.Xtream.TYPE_LIVE to stringResource(string.ui_import_section_live),
+        DataSource.Xtream.TYPE_VOD to stringResource(string.ui_import_section_vod),
+        DataSource.Xtream.TYPE_SERIES to stringResource(string.ui_import_section_series),
     )
+    val count = if (sectionCounts.size > 1) {
+        sectionCounts.joinToString(" · ") { (section, sectionCount) ->
+            "${sectionLabels[section] ?: section} ${numberFormat.format(sectionCount)}"
+        }
+    } else {
+        pluralStringResource(
+            plurals.feat_setting_playlist_channel_count,
+            channelCount,
+            channelCount,
+        )
+    }
     val sourceIcon = when (playlist.source) {
         DataSource.M3U -> Icons.Rounded.Link
         DataSource.Xtream -> Icons.Rounded.Cloud
@@ -1216,3 +1253,40 @@ private fun PlaylistEmptyState(
         }
     }
 }
+
+/** One management row: an Xtream account (all its sections) or a single playlist. */
+private data class ManagedPlaylistGroup(
+    /** Playlist opened on tap; Live for Xtream, matching the For You card's gear. */
+    val primary: Playlist,
+    val totalCount: Int,
+    /** (section, count) in live/vod/series order; a single entry for non-Xtream rows. */
+    val sectionCounts: List<Pair<String, Int>>,
+)
+
+private val XTREAM_SECTION_ORDER = listOf(
+    DataSource.Xtream.TYPE_LIVE,
+    DataSource.Xtream.TYPE_VOD,
+    DataSource.Xtream.TYPE_SERIES,
+)
+
+private fun groupManagedPlaylists(playlists: Map<Playlist, Int>): List<ManagedPlaylistGroup> =
+    playlists.entries
+        .groupBy { (playlist, _) ->
+            val input = playlist.takeIf { it.source == DataSource.Xtream }
+                ?.let { XtreamInput.decodeFromPlaylistUrlOrNull(it.url) }
+            if (input != null) "xtream:${input.basicUrl}|${input.username}"
+            else "url:${playlist.url}"
+        }
+        .values
+        .map { entries ->
+            val sorted = entries.sortedBy { (playlist, _) ->
+                XTREAM_SECTION_ORDER.indexOf(playlist.type).let { if (it < 0) Int.MAX_VALUE else it }
+            }
+            ManagedPlaylistGroup(
+                primary = sorted.first().key,
+                totalCount = sorted.sumOf { it.value },
+                sectionCounts = sorted.map { (playlist, count) ->
+                    (playlist.type ?: playlist.source.value) to count
+                },
+            )
+        }

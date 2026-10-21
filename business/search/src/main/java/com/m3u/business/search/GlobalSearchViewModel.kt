@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.m3u.data.database.model.Channel
 import com.m3u.data.database.model.DataSource
+import com.m3u.data.database.model.Playlist
+import com.m3u.data.database.model.type
 import com.m3u.data.parser.xtream.XtreamInput
 import com.m3u.data.repository.channel.ChannelRepository
 import com.m3u.data.repository.playlist.PlaylistRepository
@@ -66,7 +68,9 @@ class GlobalSearchViewModel @Inject constructor(
     }
 
     private suspend fun performSearch(query: String) {
-        val playlists = playlistRepository.getAll()
+        // Sections turned off under Home visibility are excluded from search too.
+        val playlists = playlistRepository.getAll().filter(Playlist::isVisibleOnHome)
+        val visiblePlaylistUrls = playlists.map { it.url }
         val playlistTitles = playlists.associate { it.url to it.title }
 
         val livePlaylistUrls = playlists
@@ -87,8 +91,8 @@ class GlobalSearchViewModel @Inject constructor(
             }
             .map { it.url }
 
-        val categories = channelRepository.searchCategories(query)
-        val channels = channelRepository.searchByPrefix(query)
+        val categories = channelRepository.searchCategories(query, visiblePlaylistUrls)
+        val channels = channelRepository.searchByPrefix(query, visiblePlaylistUrls)
         val liveStreams = channelRepository.searchByPlaylistUrls(query, livePlaylistUrls)
         val vod = channelRepository.searchByPlaylistUrls(query, vodPlaylistUrls)
 
@@ -102,6 +106,20 @@ class GlobalSearchViewModel @Inject constructor(
     }
 
     suspend fun findPlaylistUrlForCategory(category: String): String? {
-        return channelRepository.findPlaylistUrlForCategory(category)
+        val visiblePlaylistUrls = playlistRepository.getAll()
+            .filter(Playlist::isVisibleOnHome)
+            .map { it.url }
+        return channelRepository.findPlaylistUrlForCategory(category, visiblePlaylistUrls)
+    }
+}
+
+/** Mirrors the For You home: Xtream sections hidden by the visibility toggles are skipped. */
+private fun Playlist.isVisibleOnHome(): Boolean {
+    if (source != DataSource.Xtream) return true
+    return when (type) {
+        DataSource.Xtream.TYPE_LIVE -> showLive
+        DataSource.Xtream.TYPE_VOD -> showVod
+        DataSource.Xtream.TYPE_SERIES -> showSeries
+        else -> true
     }
 }

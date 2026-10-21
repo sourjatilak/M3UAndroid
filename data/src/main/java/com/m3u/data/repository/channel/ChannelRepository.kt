@@ -44,4 +44,9 @@ interface ChannelRepository {
     suspend fun searchByPrefix(query: String, limit: Int = 20): List<Channel>
     suspend fun searchByPlaylistUrls(query: String, playlistUrls: List<String>, limit: Int = 20): List<Channel>
     suspend fun findPlaylistUrlForCategory(category: String): String?
+
+    /** Variants restricted to [playlistUrls], e.g. sections visible on the home screen. */
+    suspend fun searchCategories(query: String, playlistUrls: List<String>): List<String>
+    suspend fun searchByPrefix(query: String, playlistUrls: List<String>, limit: Int = 20): List<Channel>
+    suspend fun findPlaylistUrlForCategory(category: String, playlistUrls: List<String>): String?
 }
