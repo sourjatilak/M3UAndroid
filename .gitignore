@@ -29,3 +29,6 @@ RUN.md
 testing/mock-server/build/
 testing/extension-reference/build/
 samples/*/build/
+.mimosa/
+.v2c/
+debug_config.json
