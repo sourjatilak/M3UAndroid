@@ -354,12 +354,28 @@ private fun AppImpl(
             )
         }
     }
+    // Fork: clear the shared search query when leaving the Search tab so a
+    // stale query never lingers in the bar on other tabs (it previously made
+    // the playlist screen look like it was showing search results).
+    LaunchedEffect(currentDestination) {
+        if (currentDestination != Destination.Search) {
+            textFieldState.edit { if (length > 0) replace(0, length, "") }
+            if (
+                searchBarState.currentValue != SearchBarValue.Collapsed ||
+                searchBarState.targetValue != SearchBarValue.Collapsed
+            ) {
+                searchBarState.animateToCollapsed()
+            }
+        }
+    }
+
     val movableAppContent = remember {
         movableContentOf<AppContentArguments> { arguments ->
             AppContent(
                 navController = arguments.navController,
                 searchBarState = arguments.searchBarState,
                 textFieldState = arguments.textFieldState,
+                onClearSearchQuery = { textFieldState.edit { if (length > 0) replace(0, length, "") } },
                 navigateToDestination = arguments.navigateToDestination,
                 navigateToChannel = arguments.navigateToChannel,
                 contentPadding = arguments.contentPadding,
@@ -376,6 +392,7 @@ private fun AppImpl(
         textFieldState = textFieldState,
         navigateToDestination = { navController.navigate(it.name) },
         navigateToChannel = navigateToChannel,
+        onClearSearchQuery = { textFieldState.edit { if (length > 0) replace(0, length, "") } },
         contentPadding = contentInsets.contentPadding,
         showBottomEdgeBlur = shouldShowBottomEdgeBlur(navigationMode),
         showContextualTopBar = shouldShowContextualTopBar(
@@ -537,6 +554,7 @@ private class AppContentArguments(
     val textFieldState: TextFieldState,
     val navigateToDestination: (Destination) -> Unit,
     val navigateToChannel: () -> Unit,
+    val onClearSearchQuery: () -> Unit,
     val contentPadding: PaddingValues,
     val showBottomEdgeBlur: Boolean,
     val showContextualTopBar: Boolean,
@@ -551,6 +569,7 @@ private fun AppContent(
     textFieldState: TextFieldState,
     navigateToDestination: (Destination) -> Unit,
     navigateToChannel: () -> Unit,
+    onClearSearchQuery: () -> Unit,
     contentPadding: PaddingValues,
     showBottomEdgeBlur: Boolean,
     showContextualTopBar: Boolean,
@@ -832,6 +851,7 @@ private fun AppContent(
             onCollapseSearch = {
                 coroutineScope.launch { searchBarState.animateToCollapsed() }
             },
+            onClearSearchQuery = onClearSearchQuery,
             contentPadding = contentPadding,
             showBottomEdgeBlur = showBottomEdgeBlur,
             onNestedDetailVisibilityChanged = onNestedDetailVisibilityChanged,

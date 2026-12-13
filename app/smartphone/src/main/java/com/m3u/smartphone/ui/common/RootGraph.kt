@@ -26,6 +26,7 @@ fun NavGraphBuilder.rootGraph(
     navigateToPlaylistConfiguration: (Playlist) -> Unit,
     searchQuery: String = "",
     onCollapseSearch: () -> Unit = {},
+    onClearSearchQuery: () -> Unit = {},
     showBottomEdgeBlur: Boolean,
     onNestedDetailVisibilityChanged: (Boolean) -> Unit,
 ) {
@@ -88,6 +89,7 @@ fun NavGraphBuilder.rootGraph(
             navigateToPlaylist = navigateToPlaylistByUrl,
             searchQuery = searchQuery,
             onCollapseSearch = onCollapseSearch,
+            onClearSearchQuery = onClearSearchQuery,
             contentPadding = contentPadding,
             modifier = Modifier
                 .fillMaxSize()

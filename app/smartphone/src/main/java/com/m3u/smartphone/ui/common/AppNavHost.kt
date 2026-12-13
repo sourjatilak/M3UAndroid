@@ -32,6 +32,7 @@ fun AppNavHost(
     navigateToChannel: () -> Unit,
     searchQuery: String,
     onCollapseSearch: () -> Unit,
+    onClearSearchQuery: () -> Unit = {},
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     showBottomEdgeBlur: Boolean = true,
@@ -60,6 +61,7 @@ fun AppNavHost(
             navigateToChannel = navigateToChannel,
             searchQuery = searchQuery,
             onCollapseSearch = onCollapseSearch,
+            onClearSearchQuery = onClearSearchQuery,
             navigateToSettingPlaylistManagement = {
                 navigateToDestination(Destination.Setting)
                 Events.settingDestination = eventOf(SettingDestination.Playlists)
