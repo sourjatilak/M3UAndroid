@@ -32,3 +32,4 @@ samples/*/build/
 .mimosa/
 .v2c/
 debug_config.json
+test.md
