@@ -9,9 +9,9 @@
 ![GitHub release](https://img.shields.io/github/v/release/sourjatilak/M3UAndroid?color=blue)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-brightgreen?logo=android)
 
-**M3UAndroid** is a feature-rich streaming media player built with modern Android development practices. Perfect for phones, tablets, and TV devices, delivering a seamless viewing experience powered by Jetpack Compose.
+**PotoM3U** is a feature-rich streaming media player built with modern Android development practices. Perfect for phones, tablets, and TV devices, delivering a seamless viewing experience powered by Jetpack Compose.
 
-> 🍴 This is a fork of [oxyroid/M3UAndroid](https://github.com/oxyroid/M3UAndroid) with additional feature enhancements. synced from fork on 05/04/26.
+> 🍴 **PotoM3U** is a fork of the original project **M3UDroid** ([oxyroid/M3UAndroid](https://github.com/oxyroid/M3UAndroid)) with additional feature enhancements. The app is synced from M3UDroid so upstream fixes and the original license stay in order — last sync on 12/13/26. See [docs/upstream-sync.md](docs/upstream-sync.md) for the sync procedure.
 
 ## ✨ Key Features
 
@@ -110,10 +110,18 @@ We welcome all contributions! Here's how you can help:
 - 📝 Improve documentation
 - 🔧 Submit code changes
 
-## 📜 License
+## 📜 License & Upstream Sync
 
 Distributed under the **GPL 3.0**. See [LICENSE](LICENSE) for details.
 
+PotoM3U is derived from **M3UDroid** ([oxyroid/M3UAndroid](https://github.com/oxyroid/M3UAndroid)), which is licensed under GPL-3.0. This fork regularly syncs changes from M3UDroid so that:
+
+- Upstream bug fixes and features flow into PotoM3U.
+- GPL-3.0 obligations (license notice, source availability, attribution) are preserved.
+- Fork-specific identity (app name `PotoM3U`, applicationId `com.mysmartnet.potom3u`) lives in a small set of files, keeping every sync merge clean.
+
+The sync procedure is documented in [docs/upstream-sync.md](docs/upstream-sync.md).
+
 ## 🙏 Acknowledgments
 
-Based on [oxyroid/M3UAndroid](https://github.com/oxyroid/M3UAndroid). Thanks to the original author and contributors.
+Based on **M3UDroid** ([oxyroid/M3UAndroid](https://github.com/oxyroid/M3UAndroid)). Thanks to the original author and contributors.

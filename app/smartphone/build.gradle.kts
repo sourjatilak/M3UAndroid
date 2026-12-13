@@ -27,7 +27,7 @@ android {
     namespace = "com.m3u.smartphone"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.m3u.smartphone"
+        applicationId = "com.mysmartnet.potom3u"
         minSdk = 26
         targetSdk = 33
         versionCode = 150
