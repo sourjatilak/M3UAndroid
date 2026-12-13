@@ -36,8 +36,7 @@
 
 ## 🎞️ Good Features:
 
-- 🔎 **Global Search** — Dedicated Search tab with cross-playlist results grouped by categories, channels, live streams, and VOD
-- 🧠 **Smart Search Bar** — Context-aware search bar that adapts per screen
+- 🔎 **Global Search** — Dedicated Search tab with cross-playlist results grouped into the app's own Categories / Channels / Live Streams / VOD sections; the query clears when you leave the tab
 - 🗂️ **Category Navigation** — Tap a category from search results to jump into the matching playlist
 - 🛡️ **Player Memory Leak Fix** — Resolved a ComposeView leak in PlayerActivity during Picture-in-Picture re-attach cycles
 - 📭 **Empty State Messages** — Friendly prompts on For You and Favorite tabs when empty

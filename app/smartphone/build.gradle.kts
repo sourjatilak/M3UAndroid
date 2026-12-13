@@ -30,8 +30,8 @@ android {
         applicationId = "com.mysmartnet.potom3u"
         minSdk = 26
         targetSdk = 33
-        versionCode = 150
-        versionName = "1.25"
+        versionCode = 151
+        versionName = "1.26"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["m3uMockServerUrl"] = m3uMockServerUrl.get()

@@ -6,6 +6,7 @@ Use the smallest relevant validation first, then expand if the change affects sh
 |---|---|---|
 | Documentation or agent guidance | `git diff --check` | Review rendered Markdown when formatting is complex |
 | Phone UI change | `./gradlew :app:smartphone:compileDebugKotlin` | Relevant unit/UI tests if available; `./gradlew :app:smartphone:assembleDebug` for broad UI wiring |
+| Search behavior change or upstream merge touching search | `./gradlew :app:smartphone:testDebugUnitTest` | Device smoke checks in `docs/ai/architecture/search.md` (own sections render, category nav, playback, query clearing) |
 | TV UI change | `./gradlew :app:tv:compileDebugKotlin` | Manual/focus checklist; run `android-tv-focus-audit` when focus behavior changes |
 | Compose performance change | Run the Compose audit skill | Inspect Compose compiler metrics; compile affected variant |
 | Data/repository change | `./gradlew :data:testDebugUnitTest` or closest affected data test | Parser, migration, or integration tests that cover the changed flow |

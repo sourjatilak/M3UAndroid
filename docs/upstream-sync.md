@@ -38,7 +38,7 @@ listed below.
 
    | File | Fork value to keep |
    |------|--------------------|
-   | `app/smartphone/build.gradle.kts` | `applicationId = "com.mysmartnet.potom3u"` (and fork `versionCode`/`versionName`) |
+   | `app/smartphone/build.gradle.kts` | `applicationId = "com.mysmartnet.potom3u"` and fork `versionCode`/`versionName` (keep them matching the latest release tag, e.g. `1.26`/`151` for `v1.26`) |
    | `app/tv/build.gradle.kts` | `applicationId = "com.mysmartnet.potom3u.tv"` |
    | `app/smartphone/src/main/res/values/stings.xml` | `app_name` = `PotoM3U` |
    | `app/tv/src/main/res/values/stings.xml` | `app_name` = `PotoM3U` |
@@ -77,6 +77,39 @@ listed below.
    ```sh
    git push origin master
    ```
+
+## Post-merge fixes: the search fork divergence
+
+Upstream (M3UDroid) still contains the **universal search** pipeline that this fork
+removed (commits `c568ae42`, `72f09815`; tags from `v1.26`). After every merge from
+upstream, re-apply these fixes and prove them with tests before tagging a release:
+
+1. `app/smartphone/.../ui/AppViewModel.kt` — delete any reintroduced universal-search
+   members (`searchQuery`, `searchQueries`, `localSearchResults`,
+   `extensionSearchResults`, `channels`, `mapLatestSearchResults`,
+   `QuerySearchResults`, `itemsFor`). The search bar is served only by
+   `GlobalSearchViewModel`.
+2. `app/smartphone/.../ui/App.kt` — delete reintroduced `channels`/`onSearchQuery`
+   plumbing; keep the clear-search-query-on-leave behavior.
+3. Delete upstream's `AppViewModelSearchFlowTest` / `AppViewModelSearchPagingTest` if
+   they reference removed helpers (they will not compile otherwise).
+4. Run the regression checks in
+   [docs/ai/architecture/search.md](ai/architecture/search.md#regression-tests-for-the-next-sync)
+   (device smoke: own sections render, category navigation, channel playback, query
+   clearing on tab switch) plus `./gradlew :app:smartphone:testDebugUnitTest`.
+
+## Release procedure
+
+When cutting a release, bump the app version **together with** the tag so the APK
+filename matches:
+
+1. Update `versionCode`/`versionName` in `app/smartphone/build.gradle.kts` to match the
+   tag (e.g. tag `v1.26` → `versionCode = 151`, `versionName = "1.26"`). The release
+   workflow names APKs from `versionName` (`1.26.apk`).
+2. Commit, push `master`, then `git tag vX.Y && git push origin vX.Y`.
+3. The `v*` tag triggers the Android CI release job, which builds the smartphone, TV,
+   and extension-reference release APKs and attaches them to the GitHub release.
+   Verify the attached APK names match the new version before announcing.
 
 ## Compatibility-sensitive areas during a sync
 
