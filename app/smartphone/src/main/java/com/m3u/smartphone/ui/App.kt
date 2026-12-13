@@ -103,13 +103,11 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navOptions
-import androidx.paging.PagingData
 import com.m3u.business.playlist.configuration.PlaylistConfigurationNavigation
 import com.m3u.core.foundation.architecture.preferences.PreferencesKeys
 import com.m3u.core.foundation.architecture.preferences.ThemeStyle
 import com.m3u.core.foundation.architecture.preferences.preferenceOf
 import com.m3u.core.foundation.wrapper.eventOf
-import com.m3u.business.playlist.ChannelWithProgramme
 import com.m3u.data.tv.model.RemoteDirection
 import com.m3u.business.setting.PresetImportViewModel
 import com.m3u.smartphone.R
@@ -145,7 +143,6 @@ import com.m3u.smartphone.ui.navigation.shouldShowContextualTopBar
 import com.m3u.smartphone.ui.navigation.shouldShowRemoteControlAction
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 @Composable
@@ -157,8 +154,6 @@ fun App(
 
     AppImpl(
         navController = navController,
-        channels = viewModel.channels,
-        onSearchQuery = { query -> viewModel.searchQuery.value = query },
         isRemoteControlSheetVisible = viewModel.isConnectSheetVisible,
         remoteControlSheetValue = viewModel.remoteControlSheetValue,
         openRemoteControlSheet = { viewModel.isConnectSheetVisible = true },
@@ -178,8 +173,6 @@ fun App(
 @Composable
 private fun AppImpl(
     navController: NavHostController,
-    channels: Flow<PagingData<ChannelWithProgramme>>,
-    onSearchQuery: (String) -> Unit,
     isRemoteControlSheetVisible: Boolean,
     remoteControlSheetValue: RemoteControlSheetValue,
     openRemoteControlSheet: () -> Unit,
@@ -334,10 +327,6 @@ private fun AppImpl(
         },
     )
 
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }.collect(onSearchQuery)
-    }
-
     val navigateToDestination = { destination: Destination ->
         navController.navigate(destination.name, navOptions {
             popUpTo(destination.name) {
@@ -369,7 +358,6 @@ private fun AppImpl(
         movableContentOf<AppContentArguments> { arguments ->
             AppContent(
                 navController = arguments.navController,
-                channels = arguments.channels,
                 searchBarState = arguments.searchBarState,
                 textFieldState = arguments.textFieldState,
                 navigateToDestination = arguments.navigateToDestination,
@@ -384,7 +372,6 @@ private fun AppImpl(
     }
     val appContentArguments = AppContentArguments(
         navController = navController,
-        channels = channels,
         searchBarState = searchBarState,
         textFieldState = textFieldState,
         navigateToDestination = { navController.navigate(it.name) },
@@ -546,7 +533,6 @@ private fun AppImpl(
 
 private class AppContentArguments(
     val navController: NavHostController,
-    val channels: Flow<PagingData<ChannelWithProgramme>>,
     val searchBarState: SearchBarState,
     val textFieldState: TextFieldState,
     val navigateToDestination: (Destination) -> Unit,
@@ -561,7 +547,6 @@ private class AppContentArguments(
 @Composable
 private fun AppContent(
     navController: NavHostController,
-    channels: Flow<PagingData<ChannelWithProgramme>>,
     searchBarState: SearchBarState,
     textFieldState: TextFieldState,
     navigateToDestination: (Destination) -> Unit,
